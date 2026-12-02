@@ -173,6 +173,9 @@ local function mkFrame(ftype, name, parent, template)
   f.Show = function(self) local was = self.shown self.shown = true if not was and self.scripts.OnShow then self.scripts.OnShow(self) end end
   f.Hide = function(self) local was = self.shown self.shown = false if was and self.scripts.OnHide then self.scripts.OnHide(self) end end
   f.IsShown = function(self) return self.shown end
+  f.SetShown = function(self, v) if v then self:Show() else self:Hide() end end
+  f.EnableKeyboard = function(self, v) self.keyboard = v and true or false end
+  f.SetPropagateKeyboardInput = function(self, v) self.propagate = v and true or false end
   f.SetText = function(self, t) self.text = t end
   f.GetText = function(self) return rawget(self, "text") end
   f.SetChecked = function(self, v) self.checked = v and true or false end
@@ -261,7 +264,7 @@ local AC = AlchemistsCookbook
 local ev = AC._ev
 local function fire(e, ...) ev.scripts.OnEvent(ev, e, ...) end
 fire("ADDON_LOADED", "AlchemistsCookbook"); fire("PLAYER_LOGIN")
-ok(AC.VERSION == "1.0.5", "version 1.0.5")
+ok(AC.VERSION == "1.1.0", "version 1.1.0")
 
 -- Auctionator prices (1.0.5): helpers work with or without it. No settings.
 ok(AC.AuctionatorAPI() == nil, "Auctionator absent: API nil")
@@ -742,6 +745,214 @@ do
   Auctionator = nil
   AC.Refresh()
   ok(not U.dCost:IsShown() and (not U.dCost.text or U.dCost.text == ""), "price line hides again when Auctionator is gone")
+end
+
+-- Optional add-ons (1.1.0): Item Tree and Korwin Economy
+do
+  F:Show()
+  if U.search then U.search:SetText("") end
+  for _, tab in ipairs(U.tabs) do
+    if tab.prof == "Mining" and tab:IsEnabled() and tab.scripts.OnClick then tab.scripts.OnClick(tab) break end
+  end
+  local function recipeRow(name)
+    for _, r in ipairs(U.rows) do local d = rawget(r, "data") if d and d.recipe and d.recipe.name == name then return r end end
+  end
+  local bronze = recipeRow("Smelt Bronze")
+  ok(bronze, "Smelt Bronze row available for integration tests")
+  bronze.scripts.OnClick(bronze, "LeftButton")
+  local PU = AC._pui
+  local treeCalls, korwinCalls, modCalls = {}, {}, {}
+  local errors = 0
+  local function safe(fn, ...) local okc, e = pcall(fn, ...) if not okc then errors = errors + 1 print("ERR: "..tostring(e)) end return okc end
+
+  -- 1. Neither add-on installed: nothing changes, nothing errors.
+  ok(not AC.ItemTreeReady() and AC.KorwinAPI() == nil and not AC.IntegrationOn("itemtree") and not AC.IntegrationOn("korwin"), "absent: integrations off")
+  AC.Refresh()
+  ok(not U.treeBtn:IsShown() and not U.korwinBtn:IsShown() and not U.dKorwin:IsShown(), "absent: buttons and Korwin block hidden")
+  ok(AC.KorwinLines(AC._rows[2] and AC._rows[2].recipe or {}, 5) == nil and AC.KorwinCraft({}) == nil, "absent: no Korwin lines")
+  ok(not AC.OpenItemTree(2841) and not AC.ModifiedItemClick(link(2841), 2841), "absent: Item Tree calls do nothing")
+  ok(safe(U.reagents[1].scripts.OnEnter, U.reagents[1]) and safe(U.reagents[1].scripts.OnLeave, U.reagents[1]), "absent: reagent hover safe")
+  ok(safe(U.reagents[1].scripts.OnClick, U.reagents[1], "RightButton"), "absent: reagent click safe")
+  AC.NoteHover(2841); ok(AC._keyFrame() == nil, "absent: no key frame is created"); AC.NoteHover(nil)
+  clearChat(); SlashCmdList.ALCHEMISTSCOOKBOOK("korwin"); ok(chatHas("isn't installed"), "absent: /acook korwin says not installed")
+  SlashCmdList.ALCHEMISTSCOOKBOOK("korwin on")
+  ok(PU.integ.itemtree.enabled == false and PU.integ.itemtree.status.text == "(not installed)" and PU.integ.korwin.status.text == "(not installed)", "absent: settings switches greyed out")
+  ok(AlchemistsCookbookDB.integrations.itemtree == true and AlchemistsCookbookDB.integrations.korwin == true, "integration switches default on")
+
+  -- 2. Item Tree installed.
+  local loaded = { ItemTree = true }
+  C_AddOns = { IsAddOnLoaded = function(n) return loaded[n] == true end }
+  SlashCmdList.ITEMTREE = function(msg) treeCalls[#treeCalls + 1] = msg end
+  local held = {}
+  function IsShiftKeyDown() return held.shift == true end
+  function IsControlKeyDown() return held.ctrl == true end
+  function IsAltKeyDown() return held.alt == true end
+  local handled = false
+  function HandleModifiedItemClick(l) modCalls[#modCalls + 1] = l return handled end
+  local bindings = { "ALT-I" }
+  function GetBindingKey(cmd) if cmd == "ITEMTREE_OPEN" then return bindings[1], bindings[2] end end
+  AC.Refresh()
+  ok(AC.ItemTreeReady() and AC.IntegrationOn("itemtree"), "Item Tree detected")
+  ok(U.treeBtn:IsShown() and U.treeBtn:IsEnabled() and not U.korwinBtn:IsShown(), "Item Tree button shown for a recipe that makes an item")
+  U.treeBtn.scripts.OnClick(U.treeBtn)
+  ok(#treeCalls == 1 and treeCalls[1]:find("^show %d+$"), "tree button opens Item Tree on the recipe's item: "..tostring(treeCalls[1]))
+  AC.RefreshPanel()
+  ok(PU.integ.itemtree.enabled == true and PU.integ.itemtree.status.text == "" and PU.integ.korwin.enabled == false, "settings: Item Tree enabled, Korwin not installed")
+  -- clicks: nothing without a modifier, funnel with one
+  U.reagents[1].scripts.OnClick(U.reagents[1], "LeftButton"); ok(#modCalls == 0, "plain click does not call the game's item click")
+  held.ctrl = true
+  U.reagents[1].scripts.OnClick(U.reagents[1], "RightButton")
+  ok(#modCalls == 1 and modCalls[1]:find("|Hitem:2840", 1, true), "ctrl+right-click on a reagent goes to HandleModifiedItemClick with its link")
+  U.icon.scripts.OnClick(U.icon, "RightButton"); ok(#modCalls == 2 and modCalls[2]:find("|Hitem:2841", 1, true) or modCalls[2]:find("item:2841", 1, true), "output icon click too")
+  -- a recipe row: modified click the game used does not change the selection
+  local mining1 = recipeRow("Smelt Copper")
+  handled = true
+  mining1.scripts.OnClick(mining1, "LeftButton")
+  ok(#modCalls == 3 and U.dName.text:find("Smelt Bronze", 1, true), "handled modified click leaves the selection alone")
+  handled = false
+  mining1.scripts.OnClick(mining1, "LeftButton")
+  ok(U.dName.text:find("Smelt Copper", 1, true), "unhandled modified click still selects the recipe")
+  held.ctrl = false
+  bronze.scripts.OnClick(bronze, "LeftButton")
+  local before = #modCalls
+  mining1.scripts.OnClick(mining1, "RightButton"); ok(#modCalls == before and U.dName.text:find("Smelt Bronze", 1, true), "plain right-click on a row does nothing")
+  HandleModifiedItemClick = nil; held.shift = true
+  ok(safe(U.reagents[1].scripts.OnClick, U.reagents[1], "LeftButton"), "missing HandleModifiedItemClick is fine")
+  held.shift = false
+  function HandleModifiedItemClick(l) modCalls[#modCalls + 1] = l return handled end
+  -- the key: only while a Cookbook tooltip is up, only Item Tree's own key
+  local rr = U.reagents[1]
+  rr.scripts.OnEnter(rr)
+  local kf = AC._keyFrame()
+  ok(kf and kf.keyboard == true, "hovering an item turns on the key listener")
+  held.alt = true; treeCalls = {}
+  kf.scripts.OnKeyDown(kf, "I")
+  ok(#treeCalls == 1 and treeCalls[1] == "show 2840" and kf.propagate == false, "Item Tree's key on a Cookbook item opens its tree and is not passed on: "..tostring(treeCalls[1]))
+  kf.scripts.OnKeyDown(kf, "LALT"); ok(#treeCalls == 1 and kf.propagate == true, "modifier keys pass through")
+  held.alt = false
+  kf.scripts.OnKeyDown(kf, "I"); ok(#treeCalls == 1 and kf.propagate == true, "the bare key without the modifier passes through")
+  held.alt = true; kf.scripts.OnKeyDown(kf, "W"); ok(#treeCalls == 1 and kf.propagate == true, "other keys pass through")
+  bindings = { nil, "CTRL-SHIFT-T" }; held.alt = false; held.ctrl = true; held.shift = true
+  kf.scripts.OnKeyDown(kf, "T"); ok(#treeCalls == 2 and kf.propagate == false, "second key slot works")
+  held.ctrl, held.shift = false, false; bindings = { "ALT-I" }
+  rr.scripts.OnLeave(rr); ok(kf.keyboard == false, "leaving the item turns the listener off")
+  held.alt = true; kf.scripts.OnKeyDown(kf, "I"); ok(#treeCalls == 2 and kf.propagate == true, "no item hovered: key passes through")
+  held.alt = false
+  -- switch it off
+  clearChat(); SlashCmdList.ALCHEMISTSCOOKBOOK("itemtree off")
+  ok(not AC.IntegrationOn("itemtree") and not U.treeBtn:IsShown() and chatHas("Item Tree"), "/acook itemtree off hides the button")
+  local n = #modCalls
+  held.ctrl = true; U.reagents[1].scripts.OnClick(U.reagents[1], "RightButton"); held.ctrl = false
+  ok(#modCalls == n, "switch off: no item click calls")
+  rr.scripts.OnEnter(rr); ok(kf.keyboard == false, "switch off: no key listener")
+  rr.scripts.OnLeave(rr)
+  PU.integ.itemtree:SetChecked(true); PU.integ.itemtree.scripts.OnClick(PU.integ.itemtree)
+  ok(AC.IntegrationOn("itemtree") and U.treeBtn:IsShown(), "settings switch turns Item Tree back on")
+  -- bad item ids
+  AC.RefreshIntegrationButtons()
+  ok(not AC.OpenItemTree(nil) and not AC.OpenItemTree("x"), "no item id: nothing opened")
+  -- Item Tree's slash raises: swallowed
+  SlashCmdList.ITEMTREE = function() error("boom") end
+  ok(safe(U.treeBtn.scripts.OnClick, U.treeBtn), "Item Tree raising is swallowed")
+  SlashCmdList.ITEMTREE = function(msg) treeCalls[#treeCalls + 1] = msg end
+
+  -- 3. Korwin Economy installed.
+  loaded.KorwinEconomy = true
+  local auction = { [2840] = 300, [3576] = 400, [2841] = 5000 }
+  local vendorP = { [2840] = { 250, "learned" } }
+  local deCalls, deText = {}, "3c / 91c"
+  KorwinEconomy = {
+    AH_CUT = 0.05, db = { opts = { deTooltip = false } },
+    Prices = {
+      Auction = function(id) return auction[id] end,
+      Vendor = function(id) local v = vendorP[id] if v then return v[1], v[2] end end,
+    },
+    Money = { Format = function(c) return tostring(math.floor(c + 0.5)) .. "c" end },
+    Disenchant = {
+      Value = function(id) if id == 2841 then return { vendor = 3, auction = 91, outcomes = {}, unpriced = 0 } end end,
+      Text = function(value, count) return deText end,
+      AddToTooltip = function(tip, value, count) deCalls[#deCalls + 1] = count tip:AddLine("DE breakdown") end,
+    },
+  }
+  SlashCmdList.KORWINECONOMY = function(msg) korwinCalls[#korwinCalls + 1] = msg end
+  AC.Refresh()
+  ok(AC.KorwinAPI() and AC.IntegrationOn("korwin"), "Korwin Economy detected")
+  ok(U.korwinBtn:IsShown() and U.dKorwin:IsShown(), "Korwin button and block shown")
+  local bronzeRec = U.rows[2] and rawget(U.rows[2], "data") and rawget(U.rows[2], "data").recipe
+  for _, r in ipairs(U.rows) do local d = rawget(r, "data") if d and d.recipe and d.recipe.name == "Smelt Bronze" then bronzeRec = d.recipe end end
+  local res = AC.KorwinCraft(bronzeRec)
+  ok(res and res.complete and res.cost == 650, "Korwin cost: cheaper of auction/vendor per reagent, got "..tostring(res and res.cost))
+  ok(res.reagents[1].source == "learned" and res.reagents[2].source == "auction" and res.reagents[1].buyBelow == nil, "Korwin reagent sources")
+  ok(res.vendorProfit == 2941 * 2 - 650 and math.abs(res.ahProfit - (5000 * 2 * 0.95 - 650)) < 1e-6, "Korwin vendor and auction profit")
+  ok(math.abs(res.reagents[2].buyBelow - (2941 * 2 - 250)) < 1e-6, "Korwin buy-below keeps the other reagents' price")
+  local lines = AC.KorwinLines(bronzeRec, 5)
+  ok(#lines == 5 and lines[1]:find("Korwin Economy", 1, true) and lines[1]:find("cost", 1, true) and lines[2]:find("Profit if sold to vendor", 1, true)
+    and lines[3]:find("Profit if sold at auction", 1, true) and lines[4]:find("Buy below", 1, true) and lines[5]:find("Disenchant: 3c / 91c", 1, true), "Korwin lines: "..table.concat(lines, " | "))
+  ok(#AC.KorwinLines(bronzeRec, 2) == 2 and #AC.KorwinLines(bronzeRec, 3) == 3, "room limits the number of lines")
+  ok(U.dKorwin.text.text and U.dKorwin.text.text:find("Profit if sold to vendor", 1, true), "block text is on screen")
+  -- missing price -> incomplete, never an error
+  auction[3576] = nil
+  local incomplete = AC.KorwinCraft(bronzeRec)
+  ok(incomplete and not incomplete.complete and incomplete.cost == nil and incomplete.vendorProfit == nil, "missing price: incomplete")
+  ok(AC.KorwinLines(bronzeRec, 5)[1]:find("no price for", 1, true) and AC.KorwinLines(bronzeRec, 5)[2]:find("needs every reagent priced", 1, true), "missing price: says so")
+  auction[3576] = 400
+  -- Korwin raising is swallowed
+  local realAuction = KorwinEconomy.Prices.Auction
+  KorwinEconomy.Prices.Auction = function() error("boom") end
+  ok(safe(AC.Refresh) and safe(AC.KorwinLines, bronzeRec, 5), "Korwin price error is swallowed")
+  KorwinEconomy.Prices.Auction = realAuction
+  local realValue = KorwinEconomy.Disenchant.Value
+  KorwinEconomy.Disenchant.Value = function() error("boom") end
+  ok(safe(AC.Refresh) and #AC.KorwinLines(bronzeRec, 5) == 4, "Korwin disenchant error is swallowed")
+  KorwinEconomy.Disenchant.Value = realValue
+  -- item info still arriving
+  uncached[2841] = true
+  ok(AC.KorwinLines(bronzeRec, 5)[2]:find("...", 1, true), "item details pending shows ...")
+  uncached[2841] = nil
+  -- tooltips
+  local tip = _G.AlchemistsCookbookTooltip
+  U.reagents[2].scripts.OnEnter(U.reagents[2])
+  tip = _G.AlchemistsCookbookTooltip
+  local function tipHas(p) for _, l in ipairs(tip.priceLines or {}) do if tostring(l):find(p, 1, true) then return true end end return false end
+  ok(tipHas("Korwin Economy") and tipHas("Buy below"), "auction reagent tooltip shows Korwin price and buy-below")
+  U.reagents[2].scripts.OnLeave(U.reagents[2])
+  U.icon.scripts.OnEnter(U.icon); ok(#deCalls == 0 and not tipHas("DE breakdown"), "disenchant breakdown off while Korwin's own option is off")
+  KorwinEconomy.db.opts.deTooltip = true
+  U.icon.scripts.OnEnter(U.icon); ok(#deCalls == 1 and deCalls[1] == 2 and tipHas("DE breakdown"), "disenchant breakdown follows Korwin's own option")
+  U.reagents[1].scripts.OnEnter(U.reagents[1]); ok(not tipHas("DE breakdown"), "no breakdown on reagents")
+  U.icon.scripts.OnLeave(U.icon)
+  ok(safe(U.dKorwin.scripts.OnEnter, U.dKorwin) and safe(U.dKorwin.scripts.OnLeave, U.dKorwin), "block tooltip is safe")
+  U.korwinBtn.scripts.OnClick(U.korwinBtn); ok(#korwinCalls == 1 and korwinCalls[1] == "", "Korwin button opens Korwin Economy's report")
+  -- Korwin's table without the parts we need is treated as absent
+  local keep = KorwinEconomy.Prices; KorwinEconomy.Prices = {}
+  ok(AC.KorwinAPI() == nil and safe(AC.Refresh) and not U.dKorwin:IsShown(), "Korwin without Prices is treated as absent")
+  KorwinEconomy.Prices = keep
+  -- switch off
+  SlashCmdList.ALCHEMISTSCOOKBOOK("korwin off")
+  ok(not AC.IntegrationOn("korwin") and not U.dKorwin:IsShown() and not U.korwinBtn:IsShown(), "/acook korwin off hides Korwin lines")
+  SlashCmdList.ALCHEMISTSCOOKBOOK("korwin")
+  ok(AC.IntegrationOn("korwin") and U.dKorwin:IsShown(), "/acook korwin toggles back on")
+  -- with Auctionator too: the Korwin block sits under Auctionator's lines
+  Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function(_, id) return auction[id] end, GetVendorPriceByItemID = function() end } } }
+  AC.Refresh()
+  ok(U.dCost:IsShown() and U.dKorwin:IsShown() and U.dKorwin.point and U.dKorwin.point[2] == U.dCost, "Korwin block anchors under Auctionator's lines")
+  Auctionator = nil
+  AC.Refresh()
+  ok(U.dKorwin.point and U.dKorwin.point[2] == U.reagents[2], "without Auctionator the block sits under the last reagent")
+  -- both at once, then both gone again: back to the plain window
+  loaded.ItemTree, loaded.KorwinEconomy = nil, nil
+  KorwinEconomy = nil; SlashCmdList.ITEMTREE = nil; SlashCmdList.KORWINECONOMY = nil
+  C_AddOns = nil; IsAddOnLoaded = nil
+  AC.Refresh()
+  ok(not U.treeBtn:IsShown() and not U.korwinBtn:IsShown() and not U.dKorwin:IsShown() and not AC.IntegrationOn("itemtree"), "everything back to plain when both are gone")
+  ok(safe(U.reagents[1].scripts.OnEnter, U.reagents[1]) and safe(U.icon.scripts.OnEnter, U.icon) and safe(U.icon.scripts.OnClick, U.icon, "RightButton"), "plain hover and click after both are gone")
+  IsShiftKeyDown, IsControlKeyDown, IsAltKeyDown, GetBindingKey, HandleModifiedItemClick = nil, nil, nil, nil, nil
+  -- legacy IsAddOnLoaded global works too
+  IsAddOnLoaded = function(n) return n == "ItemTree" end
+  SlashCmdList.ITEMTREE = function() end
+  ok(AC.ItemTreeReady(), "legacy IsAddOnLoaded is used when C_AddOns isn't there")
+  IsAddOnLoaded = nil; SlashCmdList.ITEMTREE = nil
+  ok(errors == 0, "no errors in the integration tests")
 end
 
 -- filters (1.0.2)

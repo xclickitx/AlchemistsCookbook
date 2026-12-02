@@ -25,6 +25,13 @@ If you also have Auctionator installed, the two get even better together. The Co
 
 Without Auctionator, those extra lines simply aren't shown, and the rest of the Cookbook works the same.
 
+## Optional Item Tree and Korwin Economy support
+
+Both are optional and picked up automatically. Each has its own switch under Options > AddOns > Alchemist's Cookbook, and without the add-on nothing changes.
+
+- **Item Tree:** an **Item Tree** button in the Cookbook opens the tree for what the selected recipe makes. Ctrl + right-click (or whichever click you chose in Item Tree's settings) on a recipe, its product or a reagent opens its tree, Shift-click links the item in chat, Ctrl-click tries it on, and your Item Tree "tree for the hovered item" key works on Cookbook items.
+- **Korwin Economy:** under the reagents you get the cost, **Profit if sold to vendor**, **Profit if sold at auction** (after the 5% cut), **Buy below** and the **Disenchant** value for gear, with the full breakdown on hover and a **Korwin** button for its recipe report. Vendor prices Korwin Economy has learned fill in reagents Auctionator has no price for.
+
 ## Getting started
 1. Install it and restart the game.
 2. Open each of your professions once the normal way, so the Cookbook can save it.
@@ -38,7 +45,7 @@ The Cookbook only reads. It never crafts, casts, or opens or closes a profession
 
 *The name is a safe-for-work nod to a certain infamous cookbook from back in the day.* 😉
 
-**AI Disclaimer:** I used an AI assistant to help write the Lua code and draft this text. 1.0.5 has been tested in-game on WoW Forever 1.60.1. No AI-generated art or assets are included; the icons are Blizzard's built-in textures, and the screenshots are from the game.
+**AI Disclaimer:** I used an AI assistant to help write the Lua code and draft this text. 1.1.0 has been tested in-game on WoW Forever 1.60.1. No AI-generated art or assets are included; the icons are Blizzard's built-in textures, and the screenshots are from the game.
 
 
 Source and license: https://github.com/xclickitx/AlchemistsCookbook

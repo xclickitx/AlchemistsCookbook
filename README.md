@@ -29,9 +29,18 @@ The Cookbook only reads. It never crafts, casts, or opens or closes a profession
 
 *The name is a safe-for-work nod to a certain infamous cookbook from back in the day.* 😉
 
-**Download:** the [GitHub releases page](https://github.com/xclickitx/AlchemistsCookbook/releases) or [CurseForge](https://www.curseforge.com/wow/addons/alchemists-cookbook). **1.0.5** has been tested in-game on WoW Forever 1.60.1.
+**Download:** the [GitHub releases page](https://github.com/xclickitx/AlchemistsCookbook/releases) or [CurseForge](https://www.curseforge.com/wow/addons/alchemists-cookbook). **1.1.0** has been tested in-game on WoW Forever 1.60.1.
 
 ## Screenshots
+
+**Optional Item Tree and Korwin Economy support** in 1.1.0 (both off automatically if the other add-on isn't installed). The **Item Tree** and **Korwin** buttons sit at the top right of the Cookbook.
+
+![Cooking Herb Baked Egg, with the Item Tree and Korwin buttons and Skill-ups only on](screenshots/13-cooking-herb-baked-egg-itemtree-korwin.jpg)
+
+![Smelt Copper, with Item Tree and Korwin Economy lines on the Copper Ore tooltip](screenshots/14-mining-smelt-copper-tooltip-itemtree-korwin.jpg)
+
+![Skinning Camp Chair, with the Korwin Economy cost under the reagents](screenshots/15-skinning-camp-chair-korwin.jpg)
+
 
 **Keep crafting while you browse.** Coarse Sharpening Stone x3 is running and the Cookbook is open on Blacksmithing. The live line counts each one as it finishes.
 
@@ -69,7 +78,7 @@ The Cookbook only reads. It never crafts, casts, or opens or closes a profession
 - **Filters** at the top right of the window, across from search (and on the settings page): **Skill-ups only** hides grey recipes that can't raise your skill; **Have materials** shows only recipes you can make at least one of from your bags right now, and **+ bank** (shown once Have materials is ticked) lets it count your bank too. They combine with each other and with search, empty headers are hidden, and if nothing is left a short message says which filters are on. Saved per account.
 - **Live crafting line** at the bottom while you repeat-craft, for example `Crafting [Tin Bar]: 2 of 5 done, 3 left`. It clears when the batch finishes, when you jump or move to cancel, or about 8 seconds after crafting stops on its own.
 - **Opening it:** minimap button (left-click open/close, right-click or shift-click for settings, drag to move), a keybind under Esc > Options > Keybindings > AddOns > Alchemist's Cookbook, `/acook` or `/cookbook`, and Esc closes it. The window can be dragged and remembers where you put it.
-- **Settings page** under Esc > Options > AddOns > Alchemist's Cookbook (`/acook options`): Open Cookbook button, show minimap button, the recipe filters, window size (60 to 150%), reset window position, and a list of what's saved on this character.
+- **Settings page** under Esc > Options > AddOns > Alchemist's Cookbook (`/acook options`): Open Cookbook button, show minimap button, the recipe filters, optional Item Tree and Korwin Economy switches, window size (60 to 150%), reset window position, and a list of what's saved on this character.
 
 Recipes are saved per character (`SavedVariablesPerCharacter: AlchemistsCookbookCharDB`); window and minimap settings are per account (`SavedVariables: AlchemistsCookbookDB`).
 
@@ -83,6 +92,13 @@ If you also have [Auctionator](https://www.curseforge.com/wow/addons/auctionator
 - Hovering a recipe output or reagent shows the same **Vendor** and **Auction** prices you see on bag tooltips (including a stack/count price).
 
 Without Auctionator, those extra lines simply aren't shown, and the rest of the Cookbook works the same.
+
+## Optional Item Tree and Korwin Economy support
+
+Both are optional and picked up automatically. Each has its own switch under Options > AddOns > Alchemist's Cookbook, and without the add-on nothing changes.
+
+- **Item Tree:** an **Item Tree** button in the Cookbook opens the tree for what the selected recipe makes. Ctrl + right-click (or whichever click you chose in Item Tree's settings) on a recipe, its product or a reagent opens its tree, Shift-click links the item in chat, Ctrl-click tries it on, and your Item Tree "tree for the hovered item" key works on Cookbook items.
+- **Korwin Economy:** under the reagents you get the cost, **Profit if sold to vendor**, **Profit if sold at auction** (after the 5% cut), **Buy below** and the **Disenchant** value for gear, with the full breakdown on hover and a **Korwin** button for its recipe report. Vendor prices Korwin Economy has learned fill in reagents Auctionator has no price for.
 
 ## Slash commands
 
@@ -98,6 +114,8 @@ Both slash commands do the same thing: `/acook` or `/cookbook`.
 | `/acook skillup [on\|off]` | Toggle **Skill-ups only** (hide grey recipes) |
 | `/acook have [on\|off]` | Toggle **Have materials** (only recipes you can make right now) |
 | `/acook bank [on\|off]` | Let **Have materials** count your bank too |
+| `/acook itemtree [on\|off]` | Optional **Item Tree** support (button, clicks, and the hover key) |
+| `/acook korwin [on\|off]` | Optional **Korwin Economy** support (cost and profit lines) |
 | `/acook minimap` | Show or hide the minimap button |
 | `/acook scale <60-150>` | Window size in percent (`/acook scale 90`) |
 | `/acook reset` | Move the window back to the middle at 100% |
@@ -105,7 +123,7 @@ Both slash commands do the same thing: `/acook` or `/cookbook`.
 
 ## Install
 
-1. Download `AlchemistsCookbook-1.0.5.zip`.
+1. Download `AlchemistsCookbook-1.1.0.zip`.
 2. Close World of Warcraft.
 3. Extract the `AlchemistsCookbook` folder into your WoW Forever add-ons directory:
 
@@ -137,7 +155,7 @@ The Cookbook only reads. It never crafts, casts, or opens or closes a profession
 
 [MIT](LICENSE). Copyright (c) 2026 ClickIT.
 
-**AI Disclaimer:** I used an AI assistant to help write the Lua code and draft this text. 1.0.5 has been tested in-game on WoW Forever 1.60.1. No AI-generated art or assets are included; the icons are Blizzard's built-in textures, and the screenshots are from the game.
+**AI Disclaimer:** I used an AI assistant to help write the Lua code and draft this text. 1.1.0 has been tested in-game on WoW Forever 1.60.1. No AI-generated art or assets are included; the icons are Blizzard's built-in textures, and the screenshots are from the game.
 
 ## Development
 
@@ -149,4 +167,4 @@ python run.py
 python globals.py
 ```
 
-`run.py` runs the suite three times: against the modern Settings API, a legacy InterfaceOptions fallback, and the classic-era trade skill / craft functions. All three should report `fails=0`. `globals.py` lists every global the add-on reads or writes.
+`run.py` runs the suite three times: against the modern Settings API, a legacy InterfaceOptions fallback, and the classic-era trade skill / craft functions. All three should report `fails=0`. `globals.py` lists every global the add-on reads or writes. `luacheck AlchemistsCookbook/AlchemistsCookbook.lua` uses `.luacheckrc`. `python3 tools/api_audit.py <vscode-wow-api/Annotations> AlchemistsCookbook/AlchemistsCookbook.lua` checks API names against [Ketho's vscode-wow-api annotations](https://github.com/Ketho/vscode-wow-api).

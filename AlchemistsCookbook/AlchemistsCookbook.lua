@@ -1,4 +1,4 @@
--- Alchemist's Cookbook 1.0.5 by ClickIT, for WoW Forever (Interface 16001).
+-- Alchemist's Cookbook 1.1.0 by ClickIT, for WoW Forever (Interface 16001).
 --
 -- Opening a second profession window closes the first one, and that cancels a
 -- repeat craft (smelting x20, potions xN). Alchemist's Cookbook saves each
@@ -10,6 +10,7 @@
 -- and uses no secure templates, so nothing it does can be a protected action.
 -- If Auctionator is loaded, the recipe detail also shows To Craft / Profit from
 -- its last scanned prices. If it isn't, the window looks exactly as it did before.
+-- Item Tree and Korwin Economy are optional too (1.1.0), see "Optional add-ons" below.
 --
 -- Client API, checked against the Forever 1.60.1 client's own files
 -- (Blizzard_APIDocumentationGenerated/TradeSkillUIDocumentation.lua and the
@@ -25,13 +26,12 @@ local addonName = ... or "AlchemistsCookbook"
 
 local AC = {}
 _G.AlchemistsCookbook = AC
-AC.VERSION = "1.0.5"
+AC.VERSION = "1.1.0"
 AC.NAME = "Alchemist's Cookbook"
 
 local floor, format, tonumber, tostring, type, select = math.floor, string.format, tonumber, tostring, type, select
 local pairs, ipairs, pcall = pairs, ipairs, pcall
 local unpack = unpack or table.unpack
-local wipe = wipe or function(t) for k in pairs(t) do t[k] = nil end return t end
 
 local DEFAULTS = {
 	minimap = { hide = false, angle = 200 },
@@ -43,6 +43,8 @@ local DEFAULTS = {
 		have = false,     -- only recipes you can make right now
 		haveBank = false, -- "have materials" also counts the bank
 	},
+	-- Optional add-on integrations (1.1.0), account-wide. They only act when that add-on is loaded.
+	integrations = { itemtree = true, korwin = true },
 }
 local SCALE_MIN, SCALE_MAX, SCALE_STEP = 0.6, 1.5, 0.05
 
@@ -626,9 +628,9 @@ function AC.TooltipHasAuctionatorPrices(tip)
 		end
 	end
 	local name = try(tip.GetName, tip)
-	local num = try(tip.NumLines, tip)
-	if type(name) == "string" and type(num) == "number" then
-		for i = 1, num do
+	local numLines = try(tip.NumLines, tip)
+	if type(name) == "string" and type(numLines) == "number" then
+		for i = 1, numLines do
 			local fs = _G[name .. "TextLeft" .. i]
 			local text = fs and try(fs.GetText, fs)
 			if isPrice(text) then return true end
@@ -691,6 +693,327 @@ function AC.AddAuctionatorTip(tip, link, itemID, count)
 	if AC.TooltipHasAuctionatorPrices(tip) then return false end
 	fallbackTipPrices(tip, api, itemLink, num(itemID) or itemIDFromLink(itemLink), count)
 	return AC.TooltipHasAuctionatorPrices(tip)
+end
+
+---------------------------------------------------------------------------
+-- Optional add-ons (1.1.0): Item Tree and Korwin Economy.
+-- Both are found at use time, never required, and each has its own switch
+-- (account-wide, on by default). Nothing here runs unless the add-on is loaded
+-- AND its switch is on, so without them the Cookbook is exactly as before.
+--   Item Tree     the tree button, Ctrl+right-click (or whatever click you chose
+--                 in Item Tree) on a Cookbook item, and Item Tree's own "tree for
+--                 the hovered item" key on a Cookbook tooltip. Item Tree's block
+--                 on the tooltip itself needs nothing from us.
+--   Korwin Economy  its cost / profit lines under the reagents (the vendor prices it
+--                 has learned fill in what Auctionator has no price for), the buy-below
+--                 price in reagent tooltips, and its disenchant value.
+-- Only Item Tree's slash command, the game's own HandleModifiedItemClick and
+-- the global table Korwin Economy publishes are used; every call is guarded.
+---------------------------------------------------------------------------
+local INTEGRATIONS = { itemtree = "ItemTree", korwin = "KorwinEconomy" }
+AC.INTEGRATION_NAMES = { itemtree = "Item Tree", korwin = "Korwin Economy" }
+
+local function addonLoaded(name)
+	local isLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+	if type(isLoaded) ~= "function" then return false end
+	local ok, loaded = pcall(isLoaded, name)
+	return ok and loaded and true or false
+end
+
+-- Item Tree's slash handler is how another add-on opens its window ("/itemtree show <item id>").
+function AC.ItemTreeReady()
+	return addonLoaded(INTEGRATIONS.itemtree) and type(SlashCmdList) == "table" and type(SlashCmdList.ITEMTREE) == "function"
+end
+
+-- Korwin Economy's published table, when it is loaded and has the parts used below.
+function AC.KorwinAPI()
+	if not addonLoaded(INTEGRATIONS.korwin) then return nil end
+	local K = _G.KorwinEconomy
+	if type(K) ~= "table" or type(K.Prices) ~= "table" then return nil end
+	if type(K.Prices.Auction) ~= "function" or type(K.Prices.Vendor) ~= "function" then return nil end
+	return K
+end
+
+function AC.IntegrationInstalled(key)
+	if key == "itemtree" then return AC.ItemTreeReady() end
+	if key == "korwin" then return AC.KorwinAPI() ~= nil end
+	return false
+end
+
+function AC.IntegrationOn(key)
+	if not (db and db.integrations and db.integrations[key] ~= false) then return false end
+	return AC.IntegrationInstalled(key)
+end
+
+-- key: "itemtree" or "korwin"; value nil toggles. Returns the new value.
+function AC.SetIntegration(key, value)
+	if not (db and INTEGRATIONS[key]) then return nil end
+	if value == nil then value = db.integrations[key] == false end
+	db.integrations[key] = value and true or false
+	if not value and key == "itemtree" and AC.NoteHover then AC.NoteHover(nil) end
+	if AC.Refresh then AC.Refresh() end
+	if AC.RefreshPanel then AC.RefreshPanel() end
+	return db.integrations[key]
+end
+
+-- Item Tree -----------------------------------------------------------------
+
+function AC.OpenItemTree(itemID)
+	itemID = num(itemID)
+	if not (itemID and itemID > 0) or not AC.IntegrationOn("itemtree") then return false end
+	return (pcall(SlashCmdList.ITEMTREE, "show " .. floor(itemID)))
+end
+
+local function modifierHeld()
+	return (IsShiftKeyDown and IsShiftKeyDown()) or (IsControlKeyDown and IsControlKeyDown()) or (IsAltKeyDown and IsAltKeyDown()) or false
+end
+
+-- A click on an item in the Cookbook with Shift, Ctrl or Alt held goes through the game's
+-- own modified-click function, the one bag slots use: Shift links the item into an open chat
+-- box, Ctrl tries it on, and Item Tree (which listens there) opens its tree on the click you
+-- picked in its settings, Ctrl + right-click by default. Returns true when the game used the click.
+function AC.ModifiedItemClick(link, itemID)
+	if not modifierHeld() or not AC.IntegrationOn("itemtree") then return false end
+	local handle = _G.HandleModifiedItemClick
+	if type(handle) ~= "function" then return false end
+	itemID = num(itemID) or itemIDFromLink(link)
+	if not (str(link) and link:find("|Hitem:", 1, true)) then
+		link = itemID and ("item:" .. floor(itemID)) or nil
+	end
+	if not link then return false end
+	local ok, used = pcall(handle, link)
+	return ok and used == true
+end
+
+-- Item Tree's "tree for the hovered item" key only looks at the game's own tooltips, and the
+-- Cookbook shows items in its own. While a Cookbook item tooltip is up, a small invisible
+-- frame listens for that same key (whatever you bound it to) and opens the tree for it.
+-- Every other key is passed straight on to the game.
+local MODIFIER_KEYS = { LALT = true, RALT = true, LCTRL = true, RCTRL = true, LSHIFT = true, RSHIFT = true, LMETA = true, RMETA = true }
+local hoverItem, keyFrame
+
+local function keyChord(key)
+	return (IsAltKeyDown and IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown and IsControlKeyDown() and "CTRL-" or "")
+		.. (IsShiftKeyDown and IsShiftKeyDown() and "SHIFT-" or "") .. (IsMetaKeyDown and IsMetaKeyDown() and "META-" or "") .. key
+end
+
+local function onKeyDown(self, key)
+	self:SetPropagateKeyboardInput(true)
+	if not hoverItem or MODIFIER_KEYS[key] or type(GetBindingKey) ~= "function" then return end
+	local first, second = GetBindingKey("ITEMTREE_OPEN")
+	if not (first or second) then return end
+	local chord = keyChord(key)
+	if (chord == first or chord == second) and AC.OpenItemTree(hoverItem) then
+		self:SetPropagateKeyboardInput(false)
+	end
+end
+
+-- The item under the cursor in a Cookbook tooltip, or nil when the tooltip goes away.
+function AC.NoteHover(itemID)
+	itemID = num(itemID)
+	hoverItem = itemID
+	if not itemID then
+		if keyFrame then keyFrame:EnableKeyboard(false) end
+		return
+	end
+	if not (CreateFrame and AC.IntegrationOn("itemtree")) then return end
+	if not keyFrame then
+		keyFrame = CreateFrame("Frame")
+		keyFrame:SetScript("OnKeyDown", onKeyDown)
+	end
+	keyFrame:EnableKeyboard(true)
+end
+AC._keyFrame = function() return keyFrame end -- tests
+
+-- Korwin Economy -------------------------------------------------------------
+
+local KORWIN_GREEN, KORWIN_RED, KORWIN_GREY = "|cff1eff10", "|cffff4040", "|cffa6a6a6"
+
+local function signedMoney(copper)
+	copper = copper or 0
+	if copper < 0 then return KORWIN_RED .. "-" .. moneyText(-copper) .. "|r" end
+	if copper == 0 then return moneyText(0) end
+	return KORWIN_GREEN .. "+" .. moneyText(copper) .. "|r"
+end
+
+local function sellPriceOf(itemID)
+	local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	if type(getInfo) ~= "function" then return nil, true end
+	local r = { pcall(getInfo, itemID) }
+	if not (r[1] and r[2]) then return nil, true end -- not cached yet; GET_ITEM_INFO_RECEIVED refreshes the window
+	return num(r[12]) or 0, false
+end
+
+-- What one craft of a saved recipe costs and earns, by Korwin Economy's rules (the same as its
+-- profession-window block): each reagent at the cheaper of its auction and vendor price (the
+-- vendor's wins a tie), the product sold to a vendor, or at auction with the 5% cut taken off.
+-- Returns nil when Korwin Economy isn't there. Fields: cost (nil when a reagent has no price),
+-- complete, missing (first unpriced reagent), reagents[i] = { id, name, count, price, source,
+-- estimated, buyBelow }, qty, vendorProfit, ahProfit, disenchant, pending.
+function AC.KorwinCraft(recipe)
+	local K = AC.KorwinAPI()
+	if not K or type(recipe) ~= "table" or type(recipe.reagents) ~= "table" then return nil end
+	local cut = num(K.AH_CUT) or 0.05
+	local res = { reagents = {}, complete = true, qty = num(recipe.numMin) or 1, pending = false }
+	local total = 0
+	for _, rg in ipairs(recipe.reagents) do
+		local id = num(rg.id)
+		local count = num(rg.count) or 1
+		if count < 1 then count = 1 end
+		local entry = { id = id, count = count, name = str(rg.name) or (id and (itemInfo(id))) or (id and ("item " .. id)) or "?" }
+		if id then
+			local vendor, vsource = tryAll(K.Prices.Vendor, id)
+			vendor, vsource = num(vendor), str(vsource)
+			local auction = num(try(K.Prices.Auction, id))
+			if auction and vendor then
+				if auction < vendor then entry.price, entry.source = auction, "auction"
+				else entry.price, entry.source = vendor, vsource or "vendor" end
+			elseif auction then entry.price, entry.source = auction, "auction"
+			elseif vendor then entry.price, entry.source = vendor, vsource or "vendor" end
+			entry.estimated = entry.source == "estimate"
+		end
+		if entry.price then
+			total = total + entry.price * count
+		else
+			res.complete = false
+			res.missing = res.missing or entry
+		end
+		res.reagents[#res.reagents + 1] = entry
+	end
+	if res.complete then res.cost = total end
+	local itemID = num(recipe.itemID)
+	local vendorRevenue, ahRevenue
+	if itemID then
+		local sell, loading = sellPriceOf(itemID)
+		res.pending = loading
+		if sell and sell > 0 then vendorRevenue = sell * res.qty end
+		local auction = num(try(K.Prices.Auction, itemID))
+		if auction then ahRevenue = auction * res.qty * (1 - cut) end
+		local D = K.Disenchant
+		if type(D) == "table" and type(D.Value) == "function" then
+			local ok, value, waiting = pcall(D.Value, itemID)
+			if ok and type(value) == "table" then res.disenchant = value end
+			if ok and waiting then res.pending = true end
+		end
+	end
+	res.vendorRevenue, res.ahRevenue = vendorRevenue, ahRevenue
+	if res.cost then
+		if vendorRevenue then res.vendorProfit = vendorRevenue - res.cost end
+		if ahRevenue then res.ahProfit = ahRevenue - res.cost end
+		-- the most that can be paid for an auction-bought reagent before a vendor sale makes nothing,
+		-- the other reagents held at their price (Korwin Economy's "buy below")
+		for _, entry in ipairs(res.reagents) do
+			if entry.source == "auction" and vendorRevenue then
+				entry.buyBelow = (vendorRevenue - (res.cost - entry.price * entry.count)) / entry.count
+			end
+		end
+	end
+	return res
+end
+
+local function koMoney(K, copper)
+	local fmt = type(K.Money) == "table" and K.Money.Format
+	local text = fmt and try(fmt, copper)
+	return text or moneyText(copper)
+end
+
+-- The summary lines under the reagents: { text, rank } with rank 1 the most important.
+-- "room" is how many fit; the full breakdown is in the block's tooltip.
+function AC.KorwinLines(recipe, room)
+	local res = AC.KorwinCraft(recipe)
+	if not res then return nil end
+	local K = AC.KorwinAPI()
+	local lines = {}
+	local head = "|cff33ccffKorwin Economy|r  "
+	if res.cost then head = head .. "cost " .. moneyText(res.cost)
+	elseif res.missing then head = head .. KORWIN_GREY .. "no price for " .. res.missing.name .. "|r" end
+	lines[#lines + 1] = { head, 1 }
+	local vendor
+	if res.pending then vendor = KORWIN_GREY .. "..." .. "|r"
+	elseif not res.vendorRevenue then vendor = KORWIN_GREY .. "vendors do not buy this" .. "|r"
+	elseif res.vendorProfit then vendor = signedMoney(res.vendorProfit)
+	else vendor = KORWIN_GREY .. "needs every reagent priced" .. "|r" end
+	lines[#lines + 1] = { "Profit if sold to vendor: " .. vendor, 2 }
+	if res.ahProfit then lines[#lines + 1] = { "Profit if sold at auction: " .. signedMoney(res.ahProfit), 3 } end
+	local limits = {}
+	for _, entry in ipairs(res.reagents) do
+		if entry.buyBelow then
+			if #limits == 2 then limits[#limits + 1] = "..." break end
+			limits[#limits + 1] = entry.buyBelow < 0 and (entry.name .. " never") or (entry.name .. " " .. moneyText(entry.buyBelow))
+		end
+	end
+	if #limits > 0 then lines[#lines + 1] = { "Buy below: " .. table.concat(limits, ", "), 4 } end
+	if res.disenchant and type(K.Disenchant.Text) == "function" then
+		local text = try(K.Disenchant.Text, res.disenchant, res.qty)
+		if text then lines[#lines + 1] = { KORWIN_GREY .. "Disenchant: " .. text .. "|r", 5 } end
+	end
+	room = num(room) or #lines
+	local texts = {}
+	for _, line in ipairs(lines) do if line[2] <= room then texts[#texts + 1] = line[1] end end
+	return texts, res
+end
+
+-- The full breakdown for the Korwin block, in the game tooltip (the same shape as Korwin Economy's own).
+function AC.ShowKorwinTooltip(anchor, recipe)
+	local res = AC.KorwinCraft(recipe)
+	local K = AC.KorwinAPI()
+	if not (res and K and GameTooltip) then return false end
+	GameTooltip:SetOwner(anchor, "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine(str(recipe.link) or str(recipe.name) or "Recipe", 1, 1, 1)
+	GameTooltip:AddLine("Reagents, at the cheaper of auction and vendor", 1, 0.82, 0)
+	for _, e in ipairs(res.reagents) do
+		local note = e.source == "auction" and "auction" or (e.estimated and "vendor, estimated" or (e.source and "vendor"))
+		GameTooltip:AddDoubleLine(format("%s x%d", e.name, e.count), e.price and (koMoney(K, e.price) .. (note and (" (" .. note .. ")") or "")) or "no price", 1, 1, 1, 1, 1, 1)
+		if e.buyBelow then
+			GameTooltip:AddLine("    buy below " .. (e.buyBelow < 0 and "never" or koMoney(K, e.buyBelow)), 0.65, 0.65, 0.65)
+		end
+	end
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddDoubleLine("Cost to craft", res.cost and koMoney(K, res.cost) or "incomplete", 1, 1, 1, 1, 1, 1)
+	if res.vendorRevenue then
+		GameTooltip:AddDoubleLine("Sold to a vendor", koMoney(K, res.vendorRevenue), 1, 1, 1, 1, 1, 1)
+		if res.vendorProfit then GameTooltip:AddDoubleLine("Profit if sold to vendor", signedMoney(res.vendorProfit), 1, 1, 1, 1, 1, 1) end
+	end
+	if res.ahRevenue then
+		GameTooltip:AddDoubleLine("Sold at auction, after the cut", koMoney(K, res.ahRevenue), 1, 1, 1, 1, 1, 1)
+		if res.ahProfit then GameTooltip:AddDoubleLine("Profit if sold at auction", signedMoney(res.ahProfit), 1, 1, 1, 1, 1, 1) end
+	end
+	if res.disenchant and type(K.Disenchant.AddToTooltip) == "function" then
+		pcall(K.Disenchant.AddToTooltip, GameTooltip, res.disenchant, res.qty)
+	end
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine("Prices come from Korwin Economy. A buy-below price holds while the other reagents keep theirs.", 0.65, 0.65, 0.65, true)
+	GameTooltip:Show()
+	return true
+end
+
+-- Extra lines for a Cookbook item tooltip. A reagent gets Korwin Economy's buy-below price for the open
+-- recipe; the recipe's product gets its disenchant breakdown, but only if you turned
+-- "Disenchant value on item tooltips" on in Korwin Economy itself (its own tooltips obey that too).
+function AC.KorwinTooltipExtra(tip, recipe, itemID, isReagent)
+	local K = AC.IntegrationOn("korwin") and AC.KorwinAPI()
+	itemID = num(itemID)
+	if not (K and tip and itemID and type(recipe) == "table") then return end
+	if isReagent then
+		local res = AC.KorwinCraft(recipe)
+		for _, e in ipairs(res and res.reagents or {}) do
+			if e.id == itemID and e.price then
+				tip:AddLine(" ")
+				tip:AddDoubleLine("Korwin Economy", koMoney(K, e.price) .. (e.source == "auction" and " (auction)" or (e.estimated and " (vendor, estimated)" or " (vendor)")), 0.2, 0.8, 1, 1, 1, 1)
+				if e.buyBelow then
+					tip:AddLine("Buy below " .. (e.buyBelow < 0 and "never" or koMoney(K, e.buyBelow)) .. " to still profit if sold to a vendor", 0.65, 0.65, 0.65)
+				end
+				return
+			end
+		end
+	elseif itemID == num(recipe.itemID) and type(K.db) == "table" and type(K.db.opts) == "table" and K.db.opts.deTooltip == true then
+		local D = K.Disenchant
+		if type(D) == "table" and type(D.Value) == "function" and type(D.AddToTooltip) == "function" then
+			local ok, value = pcall(D.Value, itemID)
+			if ok and type(value) == "table" then pcall(D.AddToTooltip, tip, value, num(recipe.numMin) or 1) end
+		end
+	end
 end
 
 local function lower(s) return type(s) == "string" and s:lower() or "" end
@@ -1003,15 +1326,15 @@ end
 -- { { slot = 16, link = ... }, ... } for what you are wearing in the slot(s) the item goes in.
 function AC.CompareItems(item)
 	local slots = SLOTS_FOR[AC.EquipLoc(item) or ""]
-	local out = {}
-	if not slots or not GetInventoryItemLink then return out end
+	local found = {}
+	if not slots or not GetInventoryItemLink then return found end
 	for _, slot in ipairs(slots) do
 		local ok, link = pcall(GetInventoryItemLink, "player", slot)
 		if ok and type(link) == "string" and link ~= "" and not secret(link) then
-			out[#out + 1] = { slot = slot, link = link }
+			found[#found + 1] = { slot = slot, link = link }
 		end
 	end
-	return out
+	return found
 end
 
 function AC.ShouldCompare()
@@ -1124,7 +1447,8 @@ function AC.UpdateCompare()
 	return #shown
 end
 
-local function tooltipFor(owner, link, itemID, count)
+-- extra(tip), when given, adds lines of another add-on's (Korwin Economy) before the tooltip is shown.
+local function tooltipFor(owner, link, itemID, count, extra)
 	local tip = getItemTip() or GameTooltip
 	if not tip then return end
 	if GameTooltip and tip ~= GameTooltip then GameTooltip:Hide() end
@@ -1141,12 +1465,15 @@ local function tooltipFor(owner, link, itemID, count)
 		return tip:Hide()
 	end
 	AC.AddAuctionatorTip(tip, link, itemID, count)
+	if extra then pcall(extra, tip) end
+	AC.NoteHover(num(itemID) or itemIDFromLink(link))
 	tip:Show()
 	if tip ~= GameTooltip then AC.UpdateCompare() end
 end
 AC._tooltipFor = tooltipFor
 
 local function hideTooltip()
+	AC.NoteHover(nil)
 	if GameTooltip then GameTooltip:Hide() end
 	if itemTip then itemTip:Hide() end
 	for _, c in ipairs(compareTips) do c:Hide() end
@@ -1229,6 +1556,36 @@ local function buildFrame()
 	close:SetScript("OnClick", function() frame:Hide() end)
 	ui.close = close
 
+	-- Buttons for the optional add-ons, shown only when that add-on is loaded and its switch is on.
+	local function tipOnEnter(text)
+		return function(self)
+			if not GameTooltip then return end
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+			GameTooltip:ClearLines()
+			GameTooltip:AddLine(text, 1, 1, 1, true)
+			GameTooltip:Show()
+		end
+	end
+	ui.treeBtn = pushButton(frame, "Item Tree", 70, function()
+		local r = selectedRecipe
+		if not (r and AC.OpenItemTree(r.itemID)) then out("Pick a recipe that makes an item first, then Item Tree can show its tree.") end
+	end)
+	ui.treeBtn:SetSize(70, 20)
+	ui.treeBtn:SetPoint("TOPRIGHT", close, "TOPLEFT", 0, -6)
+	ui.treeBtn:SetScript("OnEnter", tipOnEnter("Open Item Tree on what this recipe makes. Or hold Ctrl and right-click any item here (the click you chose in Item Tree), "
+		.. "or press your Item Tree key while hovering one."))
+	ui.treeBtn:SetScript("OnLeave", hideTooltip)
+	ui.treeBtn:Hide()
+	ui.korwinBtn = pushButton(frame, "Korwin", 56, function()
+		local open = type(SlashCmdList) == "table" and SlashCmdList.KORWINECONOMY
+		if type(open) == "function" then pcall(open, "") end
+	end)
+	ui.korwinBtn:SetSize(56, 20)
+	ui.korwinBtn:SetPoint("RIGHT", ui.treeBtn, "LEFT", -2, 0)
+	ui.korwinBtn:SetScript("OnEnter", tipOnEnter("Open Korwin Economy's recipe report."))
+	ui.korwinBtn:SetScript("OnLeave", hideTooltip)
+	ui.korwinBtn:Hide()
+
 	-- Profession tabs (one button per saved profession).
 	ui.tabs = {}
 	ui.tabBar = CreateFrame("Frame", nil, frame)
@@ -1297,7 +1654,15 @@ local function buildFrame()
 	icon:SetPoint("TOPLEFT", 0, 0)
 	icon.tex = icon:CreateTexture(nil, "ARTWORK")
 	icon.tex:SetAllPoints()
-	icon:SetScript("OnEnter", function(self) local r = selectedRecipe if r then tooltipFor(self, r.link or r.spellLink, r.itemID, r.numMin) end end)
+	icon:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	icon:SetScript("OnClick", function(_, button)
+		local r = selectedRecipe
+		if r and button then AC.ModifiedItemClick(r.link, r.itemID) end
+	end)
+	icon:SetScript("OnEnter", function(self)
+		local r = selectedRecipe
+		if r then tooltipFor(self, r.link or r.spellLink, r.itemID, r.numMin, function(tip) AC.KorwinTooltipExtra(tip, r, r.itemID, false) end) end
+	end)
 	icon:SetScript("OnLeave", hideTooltip)
 	ui.icon = icon
 	ui.dName = label(d, "GameFontNormal", "", 280)
@@ -1315,6 +1680,17 @@ local function buildFrame()
 	ui.dCost = label(d, "GameFontHighlightSmall", "", 330)
 	ui.dCost:SetPoint("TOPLEFT", ui.rhead, "BOTTOMLEFT", 0, -6)
 	ui.dCost:Hide()
+	-- Korwin Economy's cost / profit summary, only when it is loaded (hover for the full breakdown).
+	local kb = CreateFrame("Frame", nil, d)
+	kb:SetSize(330, 14)
+	kb:EnableMouse(true)
+	kb.text = label(kb, "GameFontHighlightSmall", "", 330)
+	kb.text:SetPoint("TOPLEFT", 0, 0)
+	kb.text:SetWordWrap(false)
+	kb:SetScript("OnEnter", function(self) if selectedRecipe then AC.ShowKorwinTooltip(self, selectedRecipe) end end)
+	kb:SetScript("OnLeave", hideTooltip)
+	kb:Hide()
+	ui.dKorwin = kb
 
 	-- Footer: saved time + repeat-craft status.
 	ui.saved = label(frame, "GameFontDisableSmall", "", 620)
@@ -1355,13 +1731,18 @@ local function getRow(i)
 	row.count = label(row, "GameFontHighlightSmall", "", 40)
 	row.count:SetPoint("RIGHT", -2, 0)
 	row.count:SetJustifyH("RIGHT")
-	row:SetScript("OnClick", function(self)
+	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	row:SetScript("OnClick", function(self, button)
+		local r = self.data and self.data.recipe
+		-- Shift / Ctrl / Alt clicks on a recipe go to the game's item click (Item Tree opens its tree there)
+		if r and AC.ModifiedItemClick(r.link, r.itemID) then return end
+		if button == "RightButton" then return end
 		if self.data and self.data.header then AC.ToggleHeader(selectedProf, self.data.header)
 		elseif self.data then selectedRecipe = self.data.recipe AC.Refresh() end
 	end)
 	row:SetScript("OnEnter", function(self)
 		local r = self.data and self.data.recipe
-		if r then tooltipFor(self, r.link or r.spellLink, r.itemID, r.numMin) end
+		if r then tooltipFor(self, r.link or r.spellLink, r.itemID, r.numMin, function(tip) AC.KorwinTooltipExtra(tip, r, r.itemID, false) end) end
 	end)
 	row:SetScript("OnLeave", hideTooltip)
 	ui.rows[i] = row
@@ -1382,7 +1763,15 @@ local function getReagentRow(i)
 	row.have = label(row, "GameFontHighlightSmall", "", 130)
 	row.have:SetPoint("RIGHT", 0, 0)
 	row.have:SetJustifyH("RIGHT")
-	row:SetScript("OnEnter", function(self) local g = self.data if g then tooltipFor(self, g.link, g.id, g.count) end end)
+	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	row:SetScript("OnClick", function(self, button)
+		local g = self.data
+		if g and button then AC.ModifiedItemClick(g.link, g.id) end
+	end)
+	row:SetScript("OnEnter", function(self)
+		local g = self.data
+		if g then tooltipFor(self, g.link, g.id, g.count, function(tip) AC.KorwinTooltipExtra(tip, selectedRecipe, g.id, true) end) end
+	end)
 	row:SetScript("OnLeave", hideTooltip)
 	ui.reagents[i] = row
 	return row
@@ -1416,6 +1805,7 @@ local function refreshDetail()
 		ui.rhead:Hide()
 		for _, row in ipairs(ui.reagents) do row:Hide() end
 		if ui.dCost then ui.dCost:SetText("") ui.dCost:Hide() end
+		if ui.dKorwin then ui.dKorwin:Hide() end
 		return
 	end
 	ui.icon:Show()
@@ -1461,6 +1851,34 @@ local function refreshDetail()
 		ui.dCost:SetText("")
 		ui.dCost:Hide()
 	end
+	AC.RefreshKorwinBlock(r)
+end
+
+-- Korwin Economy's lines go under Auctionator's (or under the reagents when there are none). The number of
+-- lines shrinks for recipes with many reagents so the block never runs into the footer.
+function AC.RefreshKorwinBlock(r)
+	local kb = ui and ui.dKorwin
+	if not kb then return end
+	local lines
+	if r and AC.IntegrationOn("korwin") then
+		local used = #r.reagents * 22 + ((ui.dCost and ui.dCost:IsShown()) and 34 or 0)
+		local room = floor((164 - used) / 14)
+		if room < 2 then room = 2 elseif room > 5 then room = 5 end
+		lines = AC.KorwinLines(r, room)
+	end
+	if not lines or #lines == 0 then kb:Hide() return end
+	kb:ClearAllPoints()
+	if ui.dCost and ui.dCost:IsShown() then
+		kb:SetPoint("TOPLEFT", ui.dCost, "BOTTOMLEFT", 0, -6)
+	elseif #r.reagents > 0 then
+		kb:SetPoint("TOPLEFT", getReagentRow(#r.reagents), "BOTTOMLEFT", 0, -6)
+	else
+		kb:SetPoint("TOPLEFT", ui.dCraft, "BOTTOMLEFT", 0, -8)
+	end
+	kb:SetHeight(#lines * 14)
+	kb.text:SetHeight(#lines * 14)
+	kb.text:SetText(table.concat(lines, "\n"))
+	kb:Show()
 end
 
 function AC.UpdateCastLine()
@@ -1536,6 +1954,18 @@ function AC.Refresh()
 	ui.list:SetHeight(math.max(10, #rows * ROW_H))
 	refreshDetail()
 	AC.UpdateCastLine()
+	AC.RefreshIntegrationButtons()
+end
+
+-- Item Tree / Korwin buttons at the top right: only for add-ons that are loaded and switched on here.
+function AC.RefreshIntegrationButtons()
+	if not ui then return end
+	local tree = AC.IntegrationOn("itemtree")
+	ui.treeBtn:SetShown(tree)
+	if tree then
+		if selectedRecipe and num(selectedRecipe.itemID) then ui.treeBtn:Enable() else ui.treeBtn:Disable() end
+	end
+	ui.korwinBtn:SetShown(AC.IntegrationOn("korwin") and type(SlashCmdList) == "table" and type(SlashCmdList.KORWINECONOMY) == "function")
 end
 
 function AC.Show(prof)
@@ -1653,7 +2083,7 @@ local function createButton()
 	border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
 	border:SetSize(53, 53)
 	border:SetPoint("TOPLEFT")
-	button:SetScript("OnClick", function(self, mouse)
+	button:SetScript("OnClick", function(_, mouse)
 		if mouse == "RightButton" or mouse == "MiddleButton" or (IsShiftKeyDown and IsShiftKeyDown()) then
 			AC.OpenOptions()
 		else
@@ -1769,8 +2199,30 @@ local function buildPanel()
 	reset:SetPoint("TOPLEFT", sl, "BOTTOMLEFT", -4, -16)
 	pui.reset = reset
 
+	-- Optional add-ons: one switch each, greyed out with "not installed" when the add-on isn't loaded.
+	local il = label(p, "GameFontNormal", "Works with other add-ons (optional):")
+	il:SetPoint("TOPLEFT", reset, "BOTTOMLEFT", 4, -18)
+	local lastInteg = il
+	pui.integ = {}
+	local function integrationCheck(key, text)
+		local f = CreateFrame("CheckButton", nil, p, "UICheckButtonTemplate")
+		f:SetSize(26, 26)
+		f:SetPoint("TOPLEFT", lastInteg, "BOTTOMLEFT", lastInteg == il and -2 or 0, lastInteg == il and -6 or -2)
+		local fsl = label(f, "GameFontHighlight", text)
+		fsl:SetPoint("LEFT", f, "RIGHT", 2, 1)
+		local status = label(f, "GameFontDisableSmall", "")
+		status:SetPoint("LEFT", fsl, "RIGHT", 8, 0)
+		f.status = status
+		f:SetScript("OnClick", function(self) AC.SetIntegration(key, self:GetChecked() and true or false) end)
+		pui.integ[key] = f
+		lastInteg = f
+		return f
+	end
+	integrationCheck("itemtree", "Item Tree: tree button, item clicks and key on Cookbook items")
+	integrationCheck("korwin", "Korwin Economy: cost, profit and disenchant value")
+
 	local saved = label(p, "GameFontHighlightSmall", "", 560)
-	saved:SetPoint("TOPLEFT", reset, "BOTTOMLEFT", 4, -18)
+	saved:SetPoint("TOPLEFT", lastInteg, "BOTTOMLEFT", 4, -14)
 	pui.saved = saved
 
 	local note = label(p, "GameFontDisableSmall",
@@ -1797,6 +2249,11 @@ function AC.RefreshPanel()
 		pui.fBank:Hide()
 		pui.sizeLabel:SetPoint("TOPLEFT", pui.fHave, "BOTTOMLEFT", 4, -16)
 	end
+	for key, f in pairs(pui.integ or {}) do
+		local installed = AC.IntegrationInstalled(key)
+		f:SetChecked(db.integrations[key] ~= false)
+		if installed then f:Enable() f.status:SetText("") else f:Disable() f.status:SetText("(not installed)") end
+	end
 	pui.scale:SetText(format("%d%%", floor((db.scale or 1) * 100 + 0.5)))
 	if (db.scale or 1) <= SCALE_MIN + 0.001 then pui.minus:Disable() else pui.minus:Enable() end
 	if (db.scale or 1) >= SCALE_MAX - 0.001 then pui.plus:Disable() else pui.plus:Enable() end
@@ -1816,6 +2273,7 @@ function AC.RegisterPanel()
 	panel.OnDefault = function()
 		AC.SetMinimapShown(true)
 		AC.SetFilter("skillup", false) AC.SetFilter("have", false) AC.SetFilter("haveBank", false)
+		AC.SetIntegration("itemtree", true) AC.SetIntegration("korwin", true)
 		AC.ResetPosition()
 	end
 	panel.OnRefresh = function() AC.RefreshPanel() end
@@ -1866,10 +2324,12 @@ local function help()
 	out("  /acook  - open or close the Cookbook")
 	out("  /acook <profession>  - open it on that profession, e.g. /acook black")
 	out("  /acook list  - professions saved on this character")
-	out("  /acook options  - settings page (minimap button, size, position)")
+	out("  /acook options  - settings page (minimap button, size, position, other add-ons)")
 	out("  /acook skillup [on|off]  - only recipes that can still give a skill-up")
 	out("  /acook have [on|off]  - only recipes you have materials for")
 	out("  /acook bank [on|off]  - let \"have\" count your bank too")
+	out("  /acook itemtree [on|off]  - Item Tree: tree button, item clicks and key on Cookbook items")
+	out("  /acook korwin [on|off]  - Korwin Economy: cost, profit and disenchant value in the Cookbook")
 	out("  /acook minimap  - show or hide the minimap button")
 	out("  /acook scale <60-150>  - window size in percent")
 	out("  /acook reset  - move the window back to the middle")
@@ -1904,6 +2364,12 @@ function AC.Slash(msg)
 		local v = AC.SetFilter(key, arg == "on" and true or (arg == "off" and false or nil))
 		out("%s %s.", AC.FILTERS[key], v and "|cff20ff20on|r" or "|cffff4040off|r")
 		if key == "haveBank" and v and not db.filters.have then out("(Turn on Have materials with /acook have to use it.)") end
+	elseif cmd == "itemtree" or cmd == "tree" or cmd == "korwin" or cmd == "economy" then
+		local key = (cmd == "itemtree" or cmd == "tree") and "itemtree" or "korwin"
+		local arg = (rest or ""):lower()
+		local v = AC.SetIntegration(key, arg == "on" and true or (arg == "off" and false or nil))
+		out("%s %s.%s", AC.INTEGRATION_NAMES[key], v and "|cff20ff20on|r" or "|cffff4040off|r",
+			AC.IntegrationInstalled(key) and "" or " (It isn't installed, so nothing changes yet.)")
 	elseif cmd == "minimap" then
 		AC.SetMinimapShown(db.minimap.hide)
 		out("Minimap button %s.", db.minimap.hide and "hidden" or "shown")

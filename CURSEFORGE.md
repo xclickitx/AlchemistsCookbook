@@ -43,6 +43,13 @@ If you also have Auctionator installed, the two get even better together. The Co
 
 Without Auctionator, those extra lines simply aren't shown, and the rest of the Cookbook works the same.
 
+## Optional Item Tree and Korwin Economy support
+
+Both are optional and picked up automatically. Each has its own switch under Options > AddOns > Alchemist's Cookbook, and without the add-on nothing changes.
+
+- **Item Tree:** an **Item Tree** button in the Cookbook opens the tree for what the selected recipe makes. Ctrl + right-click (or whichever click you chose in Item Tree's settings) on a recipe, its product or a reagent opens its tree, Shift-click links the item in chat, Ctrl-click tries it on, and your Item Tree "tree for the hovered item" key works on Cookbook items.
+- **Korwin Economy:** under the reagents you get the cost, **Profit if sold to vendor**, **Profit if sold at auction** (after the 5% cut), **Buy below** and the **Disenchant** value for gear, with the full breakdown on hover and a **Korwin** button for its recipe report. Vendor prices Korwin Economy has learned fill in reagents Auctionator has no price for.
+
 ## Getting started
 1. Install it and restart the game.
 2. Open each of your professions once the normal way, so the Cookbook can save it.
@@ -56,7 +63,7 @@ The Cookbook only reads. It never crafts, casts, or opens or closes a profession
 
 *The name is a safe-for-work nod to a certain infamous cookbook from back in the day.* 😉
 
-**AI Disclaimer:** I used an AI assistant to help write the Lua code and draft this text. 1.0.5 has been tested in-game on WoW Forever 1.60.1. No AI-generated art or assets are included; the icons are Blizzard's built-in textures, and the screenshots are from the game.
+**AI Disclaimer:** I used an AI assistant to help write the Lua code and draft this text. 1.1.0 has been tested in-game on WoW Forever 1.60.1. No AI-generated art or assets are included; the icons are Blizzard's built-in textures, and the screenshots are from the game.
 
 
 Source and license: https://github.com/xclickitx/AlchemistsCookbook
@@ -74,13 +81,13 @@ Suggested tags, if the form offers them: `professions`, `tradeskill`, `crafting`
 
 WoW Forever is a selectable flavor on CurseForge with game version **1.60.1** (confirmed for Grey Dump on 13 November 2026: CurseForge's own launch post, [WoW Forever Launch: New Addons & Hidden Gems on CurseForge](https://blog.curseforge.com/step-into-eternity-celebrating-the-launch-of-wow-forever-on-curseforge/), and existing Forever add-ons listing Flavor: Forever, Game Versions: 1.60.1).
 
-When you upload `AlchemistsCookbook-1.0.5.zip`:
+When you upload `AlchemistsCookbook-1.1.0.zip`:
 
 - Game / flavor: **World of Warcraft**, flavor **Forever** (sometimes shown as "WoW Forever")
 - Supported version: **1.60.1** (game version id **17053**)
 - Release type: **Release**
-- Changelog: paste the 1.0.5 section from `CHANGELOG.md`, or use `cf_changelog_105.md`
-- Uploader: `/workspace/scripts/cf_upload.sh 1814007 AlchemistsCookbook-1.0.5.zip "Alchemist's Cookbook 1.0.5" cf_changelog_105.md`
+- Changelog: paste the 1.1.0 section from `CHANGELOG.md`, or use `cf_changelog_110.md`
+- Uploader: `/workspace/scripts/cf_upload.sh 1814007 AlchemistsCookbook-1.1.0.zip "Alchemist's Cookbook 1.1.0" cf_changelog_110.md`
 
 Tag the file with the Forever 1.60.1 version only. Do not also tag Retail or Classic unless those clients are tested later.
 
@@ -88,19 +95,22 @@ Tag the file with the Forever 1.60.1 version only. Do not also tag Retail or Cla
 
 Use the clean player zip, not a git checkout:
 
-`AlchemistsCookbook-1.0.5.zip` (in this folder; ignored by git, so attach it to the GitHub release by hand)
+`AlchemistsCookbook-1.1.0.zip` (in this folder; ignored by git, so attach it to the GitHub release by hand)
 
 The zip's top level must be the `AlchemistsCookbook/` folder (`AlchemistsCookbook/AlchemistsCookbook.toc`, `AlchemistsCookbook/AlchemistsCookbook.lua`, `AlchemistsCookbook/Bindings.xml`, `AlchemistsCookbook/LICENSE.txt`). No `test/`, no nested `AlchemistsCookbook/AlchemistsCookbook/` folder.
 
 ## Screenshots to upload (in this order)
 
-All are 1920x1080 JPGs under 1 MB in `screenshots/`.
+All are 1920x1080 JPGs under 1 MB in `screenshots/`. The official CurseForge upload API cannot add gallery images; add the new 1.1.0 shots in the browser (Files is separate from Screenshots).
 
-1. `12-counter-2-of-3.jpg` (main image). Caption: **"Keep crafting while you browse: 2 of 3 done, 1 left"**
-2. `08-crafting-browse-first-aid.jpg`. Caption: **"Check First Aid while your smelting keeps going"**
-3. `05-mining-all-tabs.jpg`. Caption: **"Every profession you know in one window"**
-4. `03-blacksmithing-tooltip.jpg`. Caption: **"Item tooltips and how many you can make right now"**
-5. `11-counter-1-of-3.jpg`. Caption: **"A live count of what you're crafting and how many are left"**
+1. `14-mining-smelt-copper-tooltip-itemtree-korwin.jpg` (new main image). Caption: **"Item Tree and Korwin Economy on a Copper Ore tooltip, plus cost under the reagents"**
+2. `15-skinning-camp-chair-korwin.jpg`. Caption: **"Korwin Economy cost for Camp Chair, with Item Tree and Korwin buttons"**
+3. `13-cooking-herb-baked-egg-itemtree-korwin.jpg`. Caption: **"Cooking with Skill-ups only, and the Item Tree and Korwin buttons"**
+4. `12-counter-2-of-3.jpg`. Caption: **"Keep crafting while you browse: 2 of 3 done, 1 left"**
+5. `08-crafting-browse-first-aid.jpg`. Caption: **"Check First Aid while your smelting keeps going"**
+6. `05-mining-all-tabs.jpg`. Caption: **"Every profession you know in one window"**
+7. `03-blacksmithing-tooltip.jpg`. Caption: **"Item tooltips and how many you can make right now"**
+8. `11-counter-1-of-3.jpg`. Caption: **"A live count of what you're crafting and how many are left"**
 
 ## Project description on CurseForge
 

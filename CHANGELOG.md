@@ -2,6 +2,13 @@
 
 All notable changes to Alchemist's Cookbook are listed here.
 
+## 1.1.0
+
+- New: optional **Item Tree** support. If Item Tree is installed, the Cookbook window gets an **Item Tree** button (top right) that opens Item Tree on what the selected recipe makes. Item clicks on Cookbook items now go through the game's own item click, the one bag slots use, so Ctrl + right-click (or whatever click you chose in Item Tree's settings) opens the tree on a recipe, its product or a reagent, Shift-click links the item into an open chat box and Ctrl-click tries it on. Item Tree's own "tree for the hovered item" key now works while you hover a Cookbook item too: Item Tree only looks at the game's tooltips and the Cookbook shows items in its own, so the Cookbook listens for that same key (whatever you bound) only while one of its item tooltips is up and passes every other key straight through. Item Tree's usual block (status, uses, hint) already shows on the Cookbook's tooltips and needs nothing.
+- New: optional **Korwin Economy** support. If Korwin Economy is installed, a block under the reagents shows its numbers for the selected recipe: cost (every reagent at the cheaper of its auction and vendor price, so vendor prices Korwin Economy has learned fill in what Auctionator has no price for), **Profit if sold to vendor**, **Profit if sold at auction** (after the 5% cut), **Buy below** (the most to pay for an auction reagent and still profit if sold to a vendor) and **Disenchant** value for gear. Hover the block for the full breakdown. Reagent tooltips add the price used and its buy-below price. A **Korwin** button opens Korwin Economy's recipe report. The product's disenchant breakdown goes on the Cookbook tooltip only if you turned on "Disenchant value on item tooltips" in Korwin Economy, as it does for the game's own tooltips.
+- Both are optional and off the moment the other add-on isn't loaded: nothing changes and nothing errors without them. Each has a switch on the settings page ("Works with other add-ons") and as a command: `/acook itemtree [on|off]`, `/acook korwin [on|off]`. The switches are greyed out with "(not installed)" when the add-on isn't there. Both are listed as optional dependencies (`ItemTree`, `KorwinEconomy`), so they load first when present.
+- Cleanup: removed an unused helper and three shadowed local names found by luacheck (the file now lints clean).
+
 ## 1.0.5
 
 - Tested in-game on WoW Forever 1.60.1.
